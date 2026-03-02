@@ -632,6 +632,25 @@ class ElementPlot(BokehPlot, GenericElementPlot):
 
         return copied_tools
 
+    def _element_has_hover_data(self, element):
+        """Returns True if the element has data that should activate the hover tool.
+
+        Called during each frame update to decide whether the element's glyph
+        renderer should be included in the HoverTool's renderer list.  Returning
+        False removes the renderer so the tooltip is silenced when the element
+        carries no meaningful data (e.g. the inactive branch of an
+        ``apply_when`` overlay).
+
+        Subclasses such as :class:`~holoviews.plotting.bokeh.raster.RasterPlot`
+        override this to apply backend-specific emptiness checks.
+        """
+        if element is None:
+            return False
+        try:
+            return len(element) > 0
+        except Exception:
+            return True
+
     def _update_hover(self, element):
         tool = self.handles['hover']
         if 'hv_created' in tool.tags:
@@ -2355,6 +2374,23 @@ class ElementPlot(BokehPlot, GenericElementPlot):
             renderer.visible = visible
         if hasattr(glyph, 'visible'):
             glyph.visible = visible
+
+        # Dynamically add/remove the renderer from the HoverTool's renderer
+        # list so that the tooltip is suppressed for the inactive branch of an
+        # overlay (e.g. an apply_when + rasterize composition where one side is
+        # always empty while the other carries data).
+        hover = self.handles.get('hover')
+        has_hover_data = self._element_has_hover_data(element)
+        if (
+            hover is not None
+            and renderer is not None
+            and not isinstance(hover.renderers, str)
+        ):
+            if has_hover_data:
+                if renderer not in hover.renderers:
+                    hover.renderers.append(renderer)
+            else:
+                hover.renderers = [r for r in hover.renderers if r is not renderer]
 
         if ((self.batched and not element) or element is None or (not self.dynamic and self.static) or
             (self.streaming and self.streaming[0].data is self.current_frame.data and not self.streaming[0]._triggering)):

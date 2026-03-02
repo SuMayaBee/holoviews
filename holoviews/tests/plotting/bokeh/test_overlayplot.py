@@ -516,3 +516,45 @@ class TestLegends(TestBokehPlot):
         assert sp2.handles['glyph_renderer'].visible
         assert sp3.handles['cds'].data['xs'][0].min() == -4
         assert not sp3.handles['glyph_renderer'].visible
+
+    # ------------------------------------------------------------------
+    # Hover tool renderer management (apply_when / empty element branch)
+    # ------------------------------------------------------------------
+
+    def test_hover_renderer_removed_for_empty_tabular_element(self):
+        """When a tabular element in a DynamicMap overlay becomes empty (0 rows)
+        its glyph_renderer should be removed from the HoverTool's renderer list
+        so that the tooltip is silenced for the inactive branch."""
+        import pandas as pd
+
+        from holoviews.core import DynamicMap
+
+        df_full = pd.DataFrame({"x": [1, 2, 3], "y": [4, 5, 6]})
+        df_empty = pd.DataFrame({"x": [], "y": []})
+
+        # Start with full data so the hover renderer is registered.
+        pipe = Pipe(data=df_full)
+        dmap = DynamicMap(Points, streams=[pipe])
+        overlay = dmap * Curve([(0, 0), (1, 1)])
+        plot = bokeh_renderer.get_plot(overlay)
+
+        points_subplot = next(
+            sp for sp in plot.subplots.values()
+            if isinstance(sp.handles.get('glyph_renderer'), type(sp.handles.get('glyph_renderer')))
+            and 'hover' in sp.handles
+        )
+        hover = points_subplot.handles['hover']
+        renderer = points_subplot.handles['glyph_renderer']
+        assert renderer in hover.renderers, "renderer should be in hover.renderers when data is present"
+
+        # Update with empty data – renderer must leave hover.renderers.
+        pipe.event(data=df_empty)
+        assert renderer not in hover.renderers, (
+            "renderer should NOT be in hover.renderers when element has 0 rows"
+        )
+
+        # Restore data – renderer must re-join hover.renderers.
+        pipe.event(data=df_full)
+        assert renderer in hover.renderers, (
+            "renderer should be back in hover.renderers after data is restored"
+        )

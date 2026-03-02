@@ -501,3 +501,61 @@ class TestSyntheticLegendPlot(TestBokehPlot):
         glyph = plot._legend_plot.handles['glyph']
         assert glyph.fill_color.field == 'color'
         assert glyph.fill_color.transform is mapper
+
+
+class TestRasterHoverSuppression(TestBokehPlot):
+    """Verify that the HoverTool renderer is removed from the active renderer
+    list when a raster/ImageStack element contains only NaN values (i.e. the
+    result of rasterizing an empty Points element in an apply_when overlay)."""
+
+    def test_image_stack_hover_removed_when_all_nan(self):
+        """An ImageStack whose every pixel is NaN should NOT be in the
+        HoverTool's renderer list – the tooltip would otherwise fire for
+        any cursor position within the plot extent."""
+        x = np.arange(0, 3)
+        y = np.arange(0, 3)
+        all_nan = np.full((3, 3), np.nan)
+        img = ImageStack((x, y, all_nan, all_nan), kdims=["x", "y"], vdims=["a", "b"])
+        plot = bokeh_renderer.get_plot(img)
+        hover = plot.handles.get("hover")
+        renderer = plot.handles.get("glyph_renderer")
+        if hover is None or renderer is None:
+            pytest.skip("no HoverTool or renderer handle available")
+        assert renderer not in hover.renderers, (
+            "all-NaN ImageStack renderer should not be in hover.renderers"
+        )
+
+    def test_image_stack_hover_present_when_has_data(self):
+        """An ImageStack with at least one finite pixel value should keep its
+        renderer in the HoverTool's renderer list."""
+        x = np.arange(0, 3)
+        y = np.arange(0, 3)
+        with_data = np.array([[np.nan, np.nan, 1], [np.nan] * 3, [np.nan] * 3])
+        all_nan = np.full((3, 3), np.nan)
+        img = ImageStack((x, y, with_data, all_nan), kdims=["x", "y"], vdims=["a", "b"])
+        plot = bokeh_renderer.get_plot(img)
+        hover = plot.handles.get("hover")
+        renderer = plot.handles.get("glyph_renderer")
+        if hover is None or renderer is None:
+            pytest.skip("no HoverTool or renderer handle available")
+        assert renderer in hover.renderers, (
+            "ImageStack with finite data should keep its renderer in hover.renderers"
+        )
+
+    def test_raster_plot_element_has_hover_data_method(self):
+        """Unit-test the _element_has_hover_data helper directly."""
+        from holoviews.plotting.bokeh.raster import RasterPlot
+
+        x = np.arange(0, 3)
+        y = np.arange(0, 3)
+        all_nan = np.full((3, 3), np.nan)
+        with_data = np.array([[np.nan, np.nan, 1], [np.nan] * 3, [np.nan] * 3])
+
+        img_nan = ImageStack((x, y, all_nan, all_nan), kdims=["x", "y"], vdims=["a", "b"])
+        img_data = ImageStack((x, y, with_data, all_nan), kdims=["x", "y"], vdims=["a", "b"])
+
+        plot = bokeh_renderer.get_plot(img_nan)
+        assert isinstance(plot, RasterPlot)
+        assert not plot._element_has_hover_data(None)
+        assert not plot._element_has_hover_data(img_nan)
+        assert plot._element_has_hover_data(img_data)

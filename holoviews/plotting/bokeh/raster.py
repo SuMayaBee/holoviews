@@ -212,6 +212,30 @@ class RasterPlot(ServerHoverMixin, ColorbarPlot):
 
     selection_display = BokehOverlaySelectionDisplay()
 
+    def _element_has_hover_data(self, element):
+        """Returns True only when the raster element contains at least one
+        finite (non-NaN) pixel value.
+
+        Raster renderers cover the entire plot extent even when all pixels
+        are NaN (e.g. the result of rasterizing an empty Points element in
+        an ``apply_when`` overlay).  In that situation the Bokeh HoverTool
+        would still fire for every cursor position within the plot, producing
+        a spurious tooltip that overlaps the tooltip from the active overlay
+        element.  Returning False here causes :meth:`update_frame` to remove
+        this renderer from the HoverTool's renderer list so the tooltip is
+        silenced until real data is present.
+        """
+        if element is None:
+            return False
+        try:
+            for vd in element.vdims:
+                vals = element.dimension_values(vd, flat=True)
+                if len(vals) > 0 and np.any(np.isfinite(vals)):
+                    return True
+            return False
+        except Exception:
+            return True  # Be conservative: if we can't tell, keep hover active
+
     def _hover_opts(self, element):
         xdim, ydim = element.kdims
         tooltips = [(xdim.pprint_label, '$x'), (ydim.pprint_label, '$y')]
